@@ -1,0 +1,37 @@
+{
+  "title": "PLAATO Keg Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a PLAATO Keg scale",
+        "description": "Home Assistant listens on your local network. Scales may share a TCP port. Both capacity and density can be changed later. For water use 1.000 kg/L.",
+        "data": {
+          "name": "Scale name",
+          "port": "Local TCP port",
+          "capacite": "Keg capacity",
+          "densite": "Liquid density"
+        }
+      },
+      "pair": {
+        "title": "Copy your connection details",
+        "description": "**Host** `{ip}` (check your Home Assistant LAN IPv4)\n\n**Port** `{port}`\n\n**Auth token**\n\n`{token}`\n\nCopy the token and submit this form to start the receiver. Hold the yellow key in Reset for 5 seconds, join PLAATO-XXXXX, open http://192.168.4.1 and enter these settings and your 2.4 GHz Wi-Fi credentials. The key is available under Reconfigure."
+      },
+      "reconfigure": {
+        "title": "Scale connection",
+        "description": "**Host** `{ip}` (check your Home Assistant LAN IPv4)\n\n**Current port** `{port}`\n\n**Auth token** `{token}`\n\nUpdate the scale too if you change the port. Keep the token private.",
+        "data": {
+          "port": "Local TCP port"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Enter 1 to 48 characters including letters or digits.",
+      "duplicate": "Another scale already uses this name.",
+      "port_in_use": "Port unavailable. Try 1235."
+    },
+    "abort": {
+      "already_configured": "This name is in use.",
+      "reconfigure_successful": "Settings updated."
+    }
+  }
+}

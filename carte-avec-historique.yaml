@@ -1,0 +1,20 @@
+# Coller dans Ajouter une carte > Manuel. Remplacer le préfixe si besoin.
+type: vertical-stack
+cards:
+  - type: custom:plaato-keg-local
+    entity: sensor.plaato_keg_1_volume
+    title: Fût 01
+  - type: history-graph
+    title: Volume sur 4 heures
+    hours_to_show: 4
+    entities:
+      - entity: sensor.plaato_keg_1_volume
+        name: Litres restants
+  - type: history-graph
+    title: Poids sur 4 heures
+    hours_to_show: 4
+    entities:
+      - entity: sensor.plaato_keg_1_poids
+        name: Total
+      - entity: sensor.plaato_keg_1_poids_net
+        name: Liquide

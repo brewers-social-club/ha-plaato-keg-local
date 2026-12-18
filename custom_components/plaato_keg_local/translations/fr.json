@@ -1,0 +1,37 @@
+{
+  "title": "PLAATO Keg Local",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ajouter une balance PLAATO Keg",
+        "description": "Home Assistant reçoit les pesées sur le réseau local. Plusieurs balances peuvent partager le port TCP. La capacité et la masse volumique restent modifiables sur la fiche de la balance. Pour de l’eau, utilise 1,000 kg/L.",
+        "data": {
+          "name": "Nom de la balance",
+          "port": "Port TCP local",
+          "capacite": "Capacité du fût",
+          "densite": "Masse volumique du liquide"
+        }
+      },
+      "pair": {
+        "title": "Copier les paramètres de connexion",
+        "description": "**Host** `{ip}` (vérifie l’IPv4 locale de Home Assistant)\n\n**Port** `{port}`\n\n**Auth token**\n\n`{token}`\n\nCopie le jeton puis valide cet écran pour démarrer le récepteur. Sur la balance, maintiens la clé jaune dans Reset environ 5 secondes. Rejoins son Wi-Fi PLAATO-XXXXX, ouvre http://192.168.4.1 et saisis ces trois valeurs et ton Wi-Fi 2,4 GHz. Tu retrouveras le jeton dans le menu Reconfigurer."
+      },
+      "reconfigure": {
+        "title": "Connexion de la balance",
+        "description": "**Host** `{ip}` (vérifie l’IPv4 locale de Home Assistant)\n\n**Port actuel** `{port}`\n\n**Auth token** `{token}`\n\nSi tu changes le port, reporte-le aussi dans la configuration de la balance. Garde le jeton privé.",
+        "data": {
+          "port": "Port TCP local"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Indique un nom de 1 à 48 caractères contenant des lettres ou des chiffres.",
+      "duplicate": "Une balance porte déjà ce nom. Choisis un autre nom.",
+      "port_in_use": "Port indisponible. Essaie par exemple 1235."
+    },
+    "abort": {
+      "already_configured": "Une balance porte déjà ce nom.",
+      "reconfigure_successful": "Réglages mis à jour."
+    }
+  }
+}

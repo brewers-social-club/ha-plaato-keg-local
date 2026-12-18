@@ -1,0 +1,20 @@
+{
+  "domain": "plaato_keg_local",
+  "name": "PLAATO Keg Local",
+  "after_dependencies": [
+    "frontend"
+  ],
+  "codeowners": [
+    "@brewers-social-club"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "network"
+  ],
+  "documentation": "https://github.com/brewers-social-club/ha-plaato-keg-local",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/brewers-social-club/ha-plaato-keg-local/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
