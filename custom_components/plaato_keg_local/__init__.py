@@ -9,7 +9,7 @@ from pathlib import Path
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.exceptions import ConfigEntryNotReady
 
-from .const import CARD_PATH, DOMAIN
+from .const import CARD_PATH, CHIME_PATH, DOMAIN, VERSION
 from .protocol import Listener
 from .runtime import Keg
 
@@ -27,16 +27,23 @@ async def async_setup(hass, config):
             pool["servers"].clear()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop)
-    if "frontend" in hass.config.components:
-        from homeassistant.components import frontend
+    if "http" in hass.config.components:
         from homeassistant.components.http import StaticPathConfig
 
         try:
-            path = Path(__file__).parent / "frontend" / "plaato-keg-local.js"
+            path = Path(__file__).parent / "frontend"
             await hass.http.async_register_static_paths(
-                [StaticPathConfig(CARD_PATH, str(path), False)]
+                [
+                    StaticPathConfig(
+                        CARD_PATH, str(path / "plaato-keg-local.js"), False
+                    ),
+                    StaticPathConfig(CHIME_PATH, str(path / "alerte.wav"), False),
+                ]
             )
-            frontend.add_extra_js_url(hass, CARD_PATH + "?v=0.1.0")
+            if "frontend" in hass.config.components:
+                from homeassistant.components import frontend
+
+                frontend.add_extra_js_url(hass, CARD_PATH + "?v=" + VERSION)
         except (AttributeError, KeyError, OSError, RuntimeError, ValueError):
             _LOGGER.warning(
                 "Carte PLAATO non chargée. Les entités restent utilisables.",

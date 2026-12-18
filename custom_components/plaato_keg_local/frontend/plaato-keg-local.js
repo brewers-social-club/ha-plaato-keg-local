@@ -2,9 +2,9 @@
 (() => {
 const tag = "plaato-keg-local";
 const keys = {
-  sensor: ["poids", "poids_net", "niveau", "tendance", "variation", "derniere_pesee", "etat", "lecture"],
-  number: ["capacite", "tare", "densite", "seuil", "reference"],
-  binary_sensor: ["connexion"],
+  sensor: ["poids", "poids_net", "niveau", "tendance", "variation", "debit_remplissage", "derniere_pesee", "etat", "lecture"],
+  number: ["capacite", "tare", "densite", "seuil", "reference", "seuil_alerte"],
+  binary_sensor: ["connexion", "alerte_remplissage"],
   button: ["zero", "fut_vide", "mode_kg", "etalonnage"],
 };
 const prompts = {
@@ -145,6 +145,12 @@ header{gap:10px;padding:calc(var(--pad)*.84) 0;border-bottom:1px solid var(--lin
 .state[data-trend="baisse"] svg{transform:scaleY(-1)}
 .change{color:var(--muted);margin:7px 0 0;font-size:13px}
 #delta{font-weight:640;white-space:nowrap}
+#flowLine{width:100%;margin:7px 0 -7px;display:flex;justify-content:space-between;align-items:center;
+  flex-wrap:wrap;gap:4px;border-top:1px solid var(--line);border-radius:0;font-size:clamp(12px,3.3cqw,16px)}
+#flowLine span:first-child{color:var(--muted)}
+#flowLine b{font-size:1.16em;letter-spacing:-.02em}
+#flowLine .unit{font-size:.92em}
+#flowLine .reading{white-space:nowrap}
 .stats{border:1px solid var(--line);border-radius:14px;display:grid;grid-template-columns:1fr 1fr;padding:15px 0;background:#ffffff04}
 .metric{gap:clamp(7px,2.4cqw,14px);border-radius:0;text-align:left}
 .metric+.metric{border-left:1px solid var(--line)}
@@ -152,6 +158,26 @@ header{gap:10px;padding:calc(var(--pad)*.84) 0;border-bottom:1px solid var(--lin
 .metric .label{display:block;font-size:clamp(10px,2.65cqw,12px);letter-spacing:.085em}
 .metric b{display:block;font-weight:645;font-size:clamp(20px,5.65cqw,30px);letter-spacing:-.035em;line-height:1.25;margin-top:3px}
 .metric .unit{font-size:.65em}
+#alarm{margin-top:12px;padding:12px 14px 0;border-radius:14px;border:1px solid var(--line);
+  background:#ffffff04}
+.alarm-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.alarm-label{display:flex;align-items:center;gap:10px;font-size:clamp(13px,3.45cqw,16px);font-weight:620}
+.alarm-label svg{color:var(--gold);flex-shrink:0}
+#alarmState{display:block;color:var(--muted);font-size:clamp(12px,3cqw,14px);font-weight:500;margin-top:3px}
+#alarm.reached{background:#ff75431c;border-color:#ff9968}
+#alarm.reached #alarmState,#alarm.reached .alarm-label svg{color:#ffb791;font-weight:720}
+.editor{display:flex;align-items:center;justify-content:center;gap:2px;background:#0f1419;
+  border:1px solid var(--line);border-radius:10px}
+.editor button{width:42px;font-size:22px;font-weight:520;color:var(--gold)}
+.editor label{display:flex;align-items:center;gap:4px;padding-right:6px;color:var(--muted)}
+#limit{width:3.3em;padding:6px 0;border:none;border-bottom:1px dotted #ffffff50;background:none;color:#f6f7f9;
+  border-radius:0;text-align:center;font-family:inherit;
+  font-size:clamp(16px,4cqw,20px);font-weight:650;font-variant-numeric:tabular-nums}
+#limit:focus{outline:2px solid var(--gold);outline-offset:1px;border-radius:6px}
+#sound{width:100%;margin:11px 0 0;border-top:1px solid var(--line);border-radius:0;
+  font-size:clamp(13px,3.45cqw,15px);color:#e5e9ef}
+#sound[aria-pressed="true"]{color:var(--mint)}
+#sound svg{flex-shrink:0}
 footer{padding:7px 0;gap:10px;color:var(--muted);font-size:13px}
 #time,.settings{gap:7px;line-height:1.45}
 #time svg{flex-shrink:0}
@@ -176,6 +202,13 @@ details>button[data-command]{color:var(--gold);width:100%;border:1px solid var(-
   header{gap:7px}.brand{width:26px}.eyebrow{font-size:9px;letter-spacing:.10em}
   footer,.link{font-size:12px}.metric svg{display:none}.session{margin-top:11px}
   .line{font-size:12px}.hero{gap:5%;grid-template-columns:40% 55%}
+  .alarm-label svg{display:none}#alarm{padding:10px 9px 0}.editor button{width:38px}
+}
+@container(max-width:325px){
+  .alarm-label,.editor{width:100%;justify-content:space-between}
+  .alarm-label span:first-of-type{flex:1}
+  .alarm-label svg{display:block}
+  #alarmState{display:inline;margin-left:9px}
 }
 @container(max-width:290px){
   .brand,.eyebrow{display:none}.hero{grid-template-columns:1fr;gap:10px}
@@ -216,6 +249,10 @@ const template = `
         <span id="delta"></span>
       </div>
       <div id="last" class="change" hidden></div>
+      <button id="flowLine" data-info="debit_remplissage" title="Débit de remplissage" hidden>
+        <span>Débit</span>
+        <span class="reading"><b id="flow"></b><span class="unit">L/min</span></span>
+      </button>
     </div>
   </section>
   <div id="warning" class="notice" role="status" hidden>
@@ -232,6 +269,24 @@ const template = `
     <button class="metric" data-info="poids_net">
       ${symbol("M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0C19 10 14 6 12 2ZM8.5 15a3.5 3.5 0 0 0 3.5 3.5",25)}
       <span><span class="label">Poids net</span><b><span id="net"></span><span class="unit">kg</span></b></span>
+    </button>
+  </section>
+  <section id="alarm" hidden>
+    <div class="alarm-row">
+      <label for="limit" class="alarm-label">
+        ${symbol("M4 17h16l-2-3V9a6 6 0 0 0-12 0v5ZM10 20q2 3 4 0M12 3V1",22)}
+        <span>Seuil d’alerte<span id="alarmState"></span></span>
+      </label>
+      <div class="editor">
+        <button id="less" aria-label="Retirer 0,1 L au seuil">−</button>
+        <label><input id="limit" role="spinbutton" aria-label="Seuil d’alerte en litres" aria-valuemin="0"
+          type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" maxlength="6" title="0 L désactive l’alerte">L</label>
+        <button id="more" aria-label="Ajouter 0,1 L au seuil">+</button>
+      </div>
+    </div>
+    <button id="sound" aria-pressed="false">
+      ${symbol("M3 9h4l5-4v14l-5-4H3ZM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14",18)}
+      <span id="soundLabel">Activer et tester le son</span>
     </button>
   </section>
   <footer>
@@ -269,6 +324,7 @@ const signed = value => value == null ? "—" :
 const factors = {
   kg: {"kg":1, "g":.001, "lb":.45359237, "lbs":.45359237, "oz":.028349523125},
   L: {"L":1, "l":1, "mL":.001, "ml":.001, "gal":3.785411784, "fl. oz.":.0295735295625},
+  "L/min": {"L/min":1,"l/min":1,"L/h":1/60,"L/s":60,"gal/min":3.785411784,"m³/h":1000/60},
 };
 
 class PlaatoKegCard extends HTMLElement {
@@ -293,13 +349,37 @@ class PlaatoKegCard extends HTMLElement {
       };
     });
     this.commands.forEach(b => { b.onclick = () => this._press(b); });
+    const {less, more, limit, sound} = this.el;
+    less.onclick = () => this._setLimit(-1);
+    more.onclick = () => this._setLimit(1);
+    limit.onfocus = () => { this._edited = false; limit.select(); };
+    limit.oninput = () => { this._edited = true; };
+    limit.onblur = () => {
+      if (this._edited) this._setLimit(0);
+      this._edited = false;
+      this._render();
+    };
+    limit.onkeydown = event => {
+      if (event.key === "Escape") {
+        this._edited = false;
+        limit.value = fmt(this._shownLimit, 1);
+        limit.blur();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        limit.blur();
+      } else if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+        event.preventDefault();
+        this._setLimit(event.key === "ArrowUp" ? 1 : -1);
+      }
+    };
+    sound.onclick = () => this._toggleAudio();
   }
 
   static getStubConfig(hass) {
     return {entity: Object.keys(hass?.states || {}).find(id => /^sensor\.plaato_keg_\d+_volume$/.test(id))
       || "sensor.plaato_keg_1_volume"};
   }
-  getCardSize() { return 9; }
+  getCardSize() { return 12; }
   getGridOptions() { return {columns:12, min_columns:9, rows:"auto"}; }
   setConfig(config) {
     const entity = config.entity || "sensor.plaato_keg_1_volume";
@@ -309,6 +389,9 @@ class PlaatoKegCard extends HTMLElement {
     this._stale = Number(config.stale_after ?? 120);
     if (!Number.isFinite(this._stale) || this._stale < 1)
       throw new Error("Indiquez un délai stale_after positif, en secondes.");
+    this._lastAlarm = null;
+    this._edited = false;
+    this._draft = null;
     this.ids = {volume:entity};
     for (const [domain, names] of Object.entries(keys)) {
       for (const name of names) {
@@ -327,17 +410,129 @@ class PlaatoKegCard extends HTMLElement {
   set hass(hass) {
     const prev = this._hass;
     this._hass = hass;
-    if (this.ids && (!prev || prev.connected !== hass.connected ||
+    if (prev?.connection !== hass.connection) this._lastAlarm = null;
+    if (this.ids && (!prev || prev.connection !== hass.connection || prev.connected !== hass.connected ||
       Object.values(this.ids).some(id => prev.states[id] !== hass.states[id]))) this._render();
   }
+  set preview(value) {
+    this._preview = !!value;
+    if (this._preview) this._closeAudio();
+    this._lastAlarm = null;
+    this._render();
+  }
+  get preview() { return this._preview; }
   connectedCallback() {
+    this._lastAlarm = null;
     this._timer = setInterval(() => this._render(), 10000);
     this._render();
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    clearTimeout(this._ackTimer);
+    this._lastAlarm = null;
+    this._draft = null;
+    this._closeAudio();
     clearTimeout(this._hide);
     this._feedback("");
+  }
+
+  // Saisie en litres avec point ou virgule. Sérialiser les appels si les touches
+  // sont répétées avant que le serveur ait confirmé la première modification.
+  async _setLimit(step) {
+    const field = this.el.limit;
+    if (this.preview || field.disabled || !this.isConnected || this._shownLimit == null) return;
+    const text = field.value.trim().replace(",", ".");
+    const value = Number(text);
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || value > this._maxLimit ||
+      Math.abs(Math.round(value * 10) - value * 10) > 1e-7) {
+      field.value = fmt(this._shownLimit, 1);
+      this._feedback("Saisis entre 0 et " + fmt(this._maxLimit, 0, 1) + " L, par pas de 0,1 L.");
+      return;
+    }
+    const next = Math.min(this._maxLimit, Math.max(0, (Math.round(value * 10) + step) / 10));
+    field.value = fmt(next, 1);
+    if (next === this._shownLimit) return;
+    clearTimeout(this._ackTimer);
+    this._draft = next;
+    this._render();
+    if (this._writing) return;
+    this._writing = true;
+    const id = this.ids.seuil_alerte;
+    try {
+      while (this._draft != null && id === this.ids.seuil_alerte && this.isConnected && !this.preview) {
+        const target = this._draft;
+        await this._hass.callService("number", "set_value", {entity_id:id, value:target});
+        if (this._draft === target) break;
+      }
+      this._ackTimer = setTimeout(() => {
+        this._draft = null;
+        this._render();
+      }, 3000);
+    } catch (error) {
+      this._draft = null;
+      this._feedback(error?.message || "Le seuil n’a pas pu être enregistré.");
+    } finally {
+      this._writing = false;
+      this._render();
+    }
+  }
+
+  // Le contexte audio est créé à la demande sur ce seul écran. Aucun son
+  // n’est programmé en arrière-plan pour une lecture après reconnexion.
+  _closeAudio() {
+    const audio = this._audio;
+    this._audio = null;
+    this._starting = false;
+    if (audio) {
+      audio.onstatechange = null;
+      if (audio.state !== "closed") audio.close().catch(() => {});
+    }
+  }
+  _chime() {
+    const audio = this._audio;
+    if (!this.isConnected || this.preview || audio?.state !== "running") return;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    const now = audio.currentTime;
+    tone.frequency.setValueAtTime(784, now);
+    tone.frequency.setValueAtTime(1046.5, now + .19);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(.22, now + .015);
+    gain.gain.setValueAtTime(.22, now + .44);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .76);
+    tone.connect(gain).connect(audio.destination);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+    tone.start(now);
+    tone.stop(now + .78);
+  }
+  async _toggleAudio() {
+    if (!this.isConnected || this.preview || this._starting) return;
+    const disable = this._audio?.state === "running";
+    this._closeAudio();
+    if (disable) { this._render(); return; }
+    let audio, timer;
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      audio = this._audio = new Audio();
+      this._starting = true;
+      audio.onstatechange = () => this._render();
+      this._render();
+      await Promise.race([
+        audio.resume(),
+        new Promise((_, reject) => { timer = setTimeout(reject, 3000); }),
+      ]);
+      if (this._audio !== audio) return;
+      if (audio.state !== "running") throw new Error();
+      this._chime();
+    } catch {
+      if (audio && this._audio !== audio) return;
+      this._closeAudio();
+      this._feedback("Son indisponible. Autorise l’audio dans le navigateur, puis réessaie.");
+    } finally {
+      clearTimeout(timer);
+      if (this._audio === audio) this._starting = false;
+      this._render();
+    }
   }
 
   _feedback(message) {
@@ -379,7 +574,8 @@ class PlaatoKegCard extends HTMLElement {
     const write = (key, value) => {
       if (node[key].textContent !== value) node[key].textContent = value;
     };
-    const linked = this._hass.connected !== false && state("connexion") === "on";
+    const connected = this._hass.connected !== false && this._hass.connection?.connected !== false;
+    const linked = connected && state("connexion") === "on";
     const live = (key, unit) => linked ? num(key, unit) : null;
     const raw = live("lecture", "kg");
     const volume = live("volume", "L");
@@ -431,6 +627,50 @@ class PlaatoKegCard extends HTMLElement {
     write("delta", moving && !stale && delta != null ? signed(delta) : "");
     node.last.hidden = trend !== "stable" || delta == null || volume == null || stale;
     write("last", "Dernière variation " + signed(delta));
+
+    node.flowLine.hidden = !obj("debit_remplissage");
+    const flow = stale ? null : live("debit_remplissage", "L/min");
+    write("flow", fmt(flow));
+    const limit = num("seuil_alerte", "L");
+    const max = Number(obj("seuil_alerte")?.attributes?.max);
+    this._maxLimit = max > 0 ? Math.min(capacity ?? max, max) : capacity;
+    if (!this._writing && this._draft === limit) this._draft = null;
+    this._shownLimit = this._draft ?? limit;
+    const locked = !!this.preview || !connected || limit == null || !(this._maxLimit > 0);
+    node.alarm.hidden = !obj("seuil_alerte") && !obj("alerte_remplissage");
+    if (this.shadowRoot.activeElement !== node.limit || !this._edited || locked)
+      node.limit.value = fmt(this._shownLimit, 1);
+    node.limit.disabled = locked;
+    node.limit.setAttribute("aria-valuemax", String(this._maxLimit ?? 0));
+    node.limit.setAttribute("aria-valuenow", String(this._shownLimit ?? 0));
+    node.less.disabled = locked || this._shownLimit <= 0;
+    node.more.disabled = locked || this._shownLimit >= this._maxLimit;
+
+    // L’intégration décide du franchissement. Un premier état déjà actif,
+    // une interruption ou le retour du réseau ne constituent pas une montée.
+    const alarm = linked && !this.preview && this.isConnected ? state("alerte_remplissage") : null;
+    const trigger = this._lastAlarm === "off" && alarm === "on";
+    this._lastAlarm = alarm;
+    const reached = linked && state("alerte_remplissage") === "on";
+    node.alarm.classList.toggle("reached", reached);
+    const left = this._shownLimit != null && volume != null ? this._shownLimit - volume : null;
+    write("alarmState", this._writing ? "Enregistrement…" : reached ? "Seuil atteint" :
+      limit === 0 ? "Désactivée" : !linked ? "Hors ligne" :
+      limit == null || missing(state("alerte_remplissage")) ? "Indisponible" :
+      stale || left == null ? "En attente" :
+      left > 0 ? "Encore " + fmt(left) + " L" : "Niveau déjà atteint");
+    if (trigger && !this._starting) {
+      try { this._chime(); }
+      catch {
+        this._closeAudio();
+        this._feedback("Alerte atteinte. Le son local n’a pas pu être lu.");
+      }
+    }
+    const audible = this._audio?.state === "running" && !this._starting;
+    node.sound.disabled = !!this.preview || !!this._starting;
+    node.sound.setAttribute("aria-pressed", String(audible));
+    write("soundLabel", this._starting ? "Activation du son…" : audible ? "Son actif · Désactiver" :
+      this._audio ? "Réactiver et tester le son" : "Activer et tester le son");
 
     let note = "", action = "";
     if (!obj("volume") || !obj("connexion")) {

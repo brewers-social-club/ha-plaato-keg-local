@@ -14,6 +14,14 @@ VOLUME = SensorDeviceClass.VOLUME_STORAGE
 SENSORS = (
     ("volume", "Volume restant", "beer", "L", VOLUME, 2),
     ("niveau", "Niveau", "cup-water", "%", None, 1),
+    (
+        "debit_remplissage",
+        "Débit de remplissage",
+        "water-pump",
+        "L/min",
+        SensorDeviceClass.VOLUME_FLOW_RATE,
+        2,
+    ),
     ("poids", "Poids total", "scale", "kg", MASS, 2),
     ("poids_net", "Poids du liquide", "water", "kg", MASS, 2),
     ("tendance", "Tendance", "swap-vertical", None, None, None),
@@ -44,8 +52,10 @@ class KegSensor(KegEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
         self._attr_suggested_display_precision = digits
-        if key in ("poids", "poids_net", "niveau", "volume"):
+        if key in ("poids", "poids_net", "niveau", "volume", "debit_remplissage"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
+        if key == "debit_remplissage":
+            self._attr_suggested_unit_of_measurement = "L/min"
         if key in ("unite", "lecture", "decalage", "coefficient", "derniere_pesee"):
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 

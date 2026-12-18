@@ -18,3 +18,9 @@ cards:
         name: Total
       - entity: sensor.plaato_keg_1_poids_net
         name: Liquide
+  - type: history-graph
+    title: Débit de remplissage sur 4 heures
+    hours_to_show: 4
+    entities:
+      - entity: sensor.plaato_keg_1_debit_remplissage
+        name: Débit en L/min

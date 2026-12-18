@@ -33,5 +33,16 @@
       "already_configured": "Une balance porte déjà ce nom.",
       "reconfigure_successful": "Réglages mis à jour."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alerte de remplissage",
+        "description": "Facultatif. Choisis une enceinte pouvant lire un fichier WAV depuis le réseau local, même quand la carte est fermée. Teste le son sur la fiche de la balance. La lecture peut interrompre la musique sur certaines enceintes. Efface le lecteur pour désactiver ce son.",
+        "data": {
+          "lecteur": "Enceinte du local"
+        }
+      }
+    }
   }
 }

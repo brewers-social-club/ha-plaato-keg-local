@@ -34,6 +34,19 @@ Les commandes de pesée exigent une lecture récente. Si elle est trop ancienne,
 - **En ligne** indique la connexion de la balance. **Mesure ancienne** signale que la dernière pesée remonte à au moins deux minutes par défaut. Un poids stable peut générer peu de transmissions. Touche l’heure pour afficher les détails. Hors ligne, la carte masque les valeurs courantes.
 - Le seuil de variation dans **Réglages** se règle en grammes. Augmente-le si le bruit de mesure provoque des changements de sens injustifiés.
 
+## Suivre le remplissage et recevoir une alerte
+
+1. Règle **Seuil d’alerte** en litres, directement sur la carte. Pour un fût de 25 L, la valeur initiale est de 24 L. Utilise les boutons **−** et **+** par pas de 0,1 L, ou touche la valeur et saisis par exemple `23,5` puis valide avec Entrée ou en quittant le champ. La valeur maximale correspond à la capacité du fût. **0 L désactive l’alerte** pour cette balance sur tous les appareils.
+2. Touche **Activer et tester le son** sur le téléphone, la tablette ou l’ordinateur qui doit sonner. Vérifie que le test s’entend et que le bouton affiche **Son actif · Désactiver**. Ce bouton coupe uniquement le son de cette carte. Le seuil reste enregistré dans Home Assistant.
+3. Commence le remplissage en dessous du seuil. **Débit** donne une estimation de la vitesse de remplissage en L/min, calculée sur les pesées reçues pendant les quatre dernières secondes au maximum. Le calcul demande au moins deux pesées espacées de 0,75 s ou plus. Une transmission irrégulière peut laisser le débit à zéro, même si le volume monte. Touche la ligne pour ouvrir l’historique.
+4. Au franchissement à la hausse, le cadre passe en orange, **Seuil atteint** apparaît et le son actif retentit une fois. Les mises à jour suivantes ne répètent pas le son. Pour un seuil de 24 L, une descente à 23,75 L ou moins réarme l’alerte. Ouvrir la carte au-dessus du seuil, se reconnecter ou déplacer le seuil sous le niveau actuel ne déclenche aucun son automatique.
+
+**Pour le son sur cet écran**, garde la carte ouverte au premier plan et le volume des médias audible. Après un rechargement, un changement de vue ou une suspension du navigateur, vérifie le bouton et réactive le son si nécessaire. L’aperçu en mode édition reste silencieux.
+
+**Pour une enceinte indépendante**, ouvre **Paramètres → Appareils et services → PLAATO Keg Local → Configurer**, puis sélectionne l’enceinte du local. Sur la fiche de la balance, utilise **Tester l’alerte sur l’enceinte**. Le lecteur doit pouvoir lire le fichier WAV depuis Home Assistant. La lecture peut interrompre la musique en cours. L’enceinte fonctionne aussi lorsque la carte est fermée. Les deux sorties peuvent sonner ensemble si elles sont activées.
+
+Garde une marge suffisante avant le plein et surveille le transfert. Le délai des pesées, du réseau et de l’audio peut retarder l’avertissement. L’alerte ne commande aucune vanne ni pompe.
+
 ## Personnalisation facultative
 
 La carte déduit le préfixe commun en retirant `sensor.` et `_volume` de `entity`. Si tu as renommé le capteur de volume, précise le préfixe des autres entités dans `prefix`. Le délai `stale_after` en secondes modifie uniquement l’avertissement visuel. Le champ `entities` permet de remplacer individuellement un identifiant. Exemple avec un capteur de volume et une entité de tare renommés sur le même appareil.
@@ -50,11 +63,11 @@ entities:
 
 | Domaine | Clés acceptées dans `entities` |
 | --- | --- |
-| `sensor` | `poids`, `poids_net`, `niveau`, `tendance`, `variation`, `derniere_pesee`, `etat`, `lecture` |
-| `number` | `capacite`, `tare`, `densite`, `seuil`, `reference` |
-| `binary_sensor` | `connexion` |
+| `sensor` | `poids`, `poids_net`, `niveau`, `tendance`, `variation`, `debit_remplissage`, `derniere_pesee`, `etat`, `lecture` |
+| `number` | `capacite`, `tare`, `densite`, `seuil`, `reference`, `seuil_alerte` |
+| `binary_sensor` | `connexion`, `alerte_remplissage` |
 | `button` | `zero`, `fut_vide`, `mode_kg`, `etalonnage` |
 
 ## Dépannage
 
-Si Home Assistant affiche « Custom element doesn't exist », vérifie que l’intégration est chargée puis force le rechargement du navigateur. Sur l’application mobile, vide au besoin le cache de l’interface. Le module doit être accessible à l’adresse `/plaato_keg_local/plaato-keg-local.js?v=0.1.0` sur ton serveur Home Assistant. Si ce chemin renvoie une erreur 404, vérifie la présence de `custom_components/plaato_keg_local/frontend/plaato-keg-local.js` dans le dossier de configuration, redémarre Home Assistant et consulte ses journaux. Les entités restent utilisables sans la carte.
+Si Home Assistant affiche « Custom element doesn't exist », vérifie que l’intégration est chargée puis force le rechargement du navigateur. Sur l’application mobile, vide au besoin le cache de l’interface. Le module doit être accessible à l’adresse `/plaato_keg_local/plaato-keg-local.js?v=0.2.0` sur ton serveur Home Assistant. Si ce chemin renvoie une erreur 404, vérifie la présence de `custom_components/plaato_keg_local/frontend/plaato-keg-local.js` dans le dossier de configuration, redémarre Home Assistant et consulte ses journaux. Les entités restent utilisables sans la carte.

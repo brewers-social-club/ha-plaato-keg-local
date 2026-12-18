@@ -2,7 +2,8 @@
   "domain": "plaato_keg_local",
   "name": "PLAATO Keg Local",
   "after_dependencies": [
-    "frontend"
+    "frontend",
+    "http"
   ],
   "codeowners": [
     "@brewers-social-club"
@@ -16,5 +17,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/brewers-social-club/ha-plaato-keg-local/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

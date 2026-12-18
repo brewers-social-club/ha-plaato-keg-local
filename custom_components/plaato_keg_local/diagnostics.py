@@ -19,7 +19,16 @@ async def async_get_config_entry_diagnostics(hass, entry):
         "unite": values["unite"],
         "mesures": {
             key: values[key]
-            for key in ("lecture", "poids", "poids_net", "volume", "niveau", "tendance")
+            for key in (
+                "lecture",
+                "poids",
+                "poids_net",
+                "volume",
+                "niveau",
+                "tendance",
+                "debit_remplissage",
+                "alerte_remplissage",
+            )
         },
         "reglages": {
             key: keg.scale.settings[key]
@@ -27,6 +36,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
                 "capacite",
                 "densite",
                 "seuil",
+                "seuil_alerte",
                 "zero",
                 "tare",
                 "gain",

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
 STABLE_AFTER = 5.0
 CALM_TIME = 2.0
 MAX_ZERO_AGE = 120.0
+RATE_WINDOW = 4.0
+MIN_RATE_INTERVAL = 0.75
+ALERT_HYSTERESIS = 0.25
 
 # key: initial value, minimum, maximum, increment
 PARAMETERS = {
@@ -16,6 +20,7 @@ PARAMETERS = {
     "densite": (1.010, 0.8, 1.4, 0.0001),
     "tare": (0.0, 0.0, 60.0, 0.001),
     "seuil": (40.0, 10.0, 2000.0, 10.0),
+    "seuil_alerte": (24.0, 0.0, 100.0, 0.1),
     "reference": (5.0, 1.0, 50.0, 0.01),
 }
 DEFAULTS = {k: v[0] for k, v in PARAMETERS.items()} | {
@@ -72,17 +77,70 @@ class Motion:
         self.delta = mass - self.anchor
 
 
+def default_alert(capacity: float) -> float:
+    """Reserve 4% headroom by default, i.e. 1 L for a 25 L keg."""
+    return min(capacity, max(0.1, round(0.96 * capacity, 1)))
+
+
+class Filling:
+    """Estimate positive flow and latch an upward crossing independently of the UI."""
+
+    def __init__(self) -> None:
+        self.samples: deque[tuple[float, float]] = deque(maxlen=128)
+        self.rate = 0.0
+        self.reset_alert(None, 0)
+
+    def reset_alert(self, litres: float | None, limit: float) -> None:
+        self.active = False
+        self.armed = litres is not None and 0 < limit and litres < limit - 1e-8
+        self.initialized = litres is not None
+
+    def feed(self, now: float, litres: float, direction: int, limit: float) -> None:
+        # A first sample above the limit or a changed setting is not a crossing.
+        if not self.initialized or not limit:
+            self.reset_alert(litres, limit)
+        elif litres <= max(0, limit - ALERT_HYSTERESIS) + 1e-8:
+            self.armed = True
+            self.active = False
+        elif self.armed and direction > 0 and litres + 1e-8 >= limit:
+            self.active = True
+            self.armed = False
+
+        # Regress volume against monotonic receipt times. This avoids spikes from
+        # uneven Wi-Fi delivery and keeps a stationary or draining keg at zero.
+        points = self.samples
+        self.rate = 0.0
+        if direction < 0:
+            points.clear()
+        while points and now - points[0][0] > RATE_WINDOW:
+            points.popleft()
+        if points and now - points[-1][0] < 0.02:
+            points.pop()
+        points.append((now, litres))
+        if direction <= 0 or now - points[0][0] < MIN_RATE_INTERVAL:
+            return
+        start = points[0][0]
+        mean_t = sum(t - start for t, _ in points) / len(points)
+        mean_l = sum(v for _, v in points) / len(points)
+        cov = sum((t - start - mean_t) * (v - mean_l) for t, v in points)
+        var = sum((t - start - mean_t) ** 2 for t, _ in points)
+        self.rate = round(max(0.0, 60 * cov / var), 2)
+
+
 class Scale:
     """Keep the original V51 reading separate from corrected mass and liquid."""
 
     def __init__(self, settings: dict) -> None:
         self.settings = DEFAULTS | settings
+        if "seuil_alerte" not in settings:
+            self.settings["seuil_alerte"] = default_alert(self.settings["capacite"])
         self.last_at: datetime | None = None
         self.connect(False)
 
     def connect(self, online: bool) -> None:
         self.online = online
         self.pins: dict[int, str] = {}
+        self.filling = Filling()
         self.motion = Motion()
         self.pending = None
         self.raw = None
@@ -189,6 +247,10 @@ class Scale:
             "poids": self.gross,
             "poids_net": liquid,
             "volume": litres,
+            "debit_remplissage": None
+            if litres is None
+            else (self.filling.rate if self.motion.direction > 0 else 0.0),
+            "alerte_remplissage": self.filling.active if litres is not None else None,
             "niveau": None
             if litres is None
             else min(100.0, 100 * litres / self.settings["capacite"]),
@@ -200,6 +262,7 @@ class Scale:
         }
 
     def _forget(self) -> None:
+        self.filling = Filling()
         self.raw = self.raw_time = self.pending = self.quiet_since = self.quiet_base = (
             None
         )
@@ -215,8 +278,15 @@ class Scale:
             self.quiet_base = value
         if self.net is None:
             self.motion = Motion()
+            self.filling = Filling()
         else:
             self.motion.feed(self.net, now, self.settings["seuil"] / 1000)
+            self.filling.feed(
+                now,
+                self.net / self.settings["densite"],
+                self.motion.direction,
+                self.settings["seuil_alerte"],
+            )
 
     def receive(self, pin: int, value: str, now: float, stamp: datetime) -> bool:
         if not self.online or pin not in (51, 62, 71, 74, 75, 93):
@@ -254,11 +324,31 @@ class Scale:
 
     def _reset_motion(self) -> None:
         self.motion = Motion(anchor=self.net, extreme=self.net)
+        self.filling = Filling()
+        self._reset_alert()
+
+    def _reset_alert(self) -> None:
+        litres = None if self.net is None else self.net / self.settings["densite"]
+        self.filling.reset_alert(litres, self.settings["seuil_alerte"])
+
+    def reset_corrections(self) -> None:
+        self.settings.update(gain=1.0, zero=None, tare=0.0, offset_plaato=None)
+        self._reset_motion()
 
     def set_parameter(self, key: str, value: float) -> None:
         _, lower, upper, _ = PARAMETERS[key]
         if not math.isfinite(value) or not lower <= value <= upper:
             raise ValueError("Valeur hors limites.")
+        if key == "seuil_alerte":
+            if value > self.settings["capacite"] + 1e-8:
+                raise ValueError("Le seuil dépasse la capacité du fût.")
+            value = round(value, 1)
+        if value == self.settings[key]:
+            return
+        if key == "capacite":
+            limit = self.settings["seuil_alerte"]
+            if limit > value or limit == default_alert(self.settings["capacite"]):
+                self.settings["seuil_alerte"] = default_alert(value)
         if (
             key == "tare"
             and value
@@ -268,6 +358,8 @@ class Scale:
         self.settings[key] = value
         if key in ("tare", "densite", "seuil"):
             self._reset_motion()
+        elif key in ("seuil_alerte", "capacite"):
+            self._reset_alert()
 
     def capture(self, action: str, now: float) -> None:
         if self.raw is None or self.unit != "kg" or not self.online:

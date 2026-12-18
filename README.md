@@ -3,11 +3,17 @@
 [![Version](https://img.shields.io/github/v/release/brewers-social-club/ha-plaato-keg-local)](https://github.com/brewers-social-club/ha-plaato-keg-local/releases)
 [![Guide de la carte](https://img.shields.io/badge/Carte-Lovelace-ffb448)](CARTE.md)
 
-Le PLAATO Keg transmet les pesées directement à Home Assistant sur ton réseau local. La carte montre le poids total, le poids du liquide, le volume restant et le sens de variation pendant le remplissage et le service. Une même installation peut suivre plusieurs balances.
+Le PLAATO Keg transmet les pesées directement à Home Assistant sur ton réseau local. La carte montre le poids total, le poids du liquide, le volume restant et le **débit de remplissage en L/min**. Tu peux régler une alerte sonore en litres directement sur la carte. Une même installation peut suivre plusieurs balances.
 
 Le micrologiciel d’origine reste installé. Le récepteur TCP et la carte sont inclus. Aucune clé de l’ancien service, aucun serveur intermédiaire et aucun courtier MQTT ne sont nécessaires.
 
-> **Version communautaire 0.1.0 de [Brewers Social Club](https://github.com/brewers-social-club).** Les tests logiciels incluent une capture du micrologiciel 2.0.10a. La précision et la fréquence de transmission sur ta balance restent à vérifier avec des masses connues.
+> **Version communautaire 0.2.0 de [Brewers Social Club](https://github.com/brewers-social-club).** Les tests logiciels incluent une capture du micrologiciel 2.0.10a. La précision et la fréquence de transmission sur ta balance restent à vérifier avec des masses connues.
+
+## Mettre à jour depuis la version 0.1.0
+
+Installe la **[version 0.2.0](https://github.com/brewers-social-club/ha-plaato-keg-local/releases/tag/0.2.0)** via le Marketplace ou HACS, puis redémarre Home Assistant. Recharge complètement le tableau de bord ou ferme et rouvre l’application. La carte existante se met à jour sans modifier son YAML. Si tu as ajouté manuellement une ressource JavaScript en `?v=0.1.0`, retire ce doublon pour laisser le composant charger la nouvelle carte.
+
+Le jeton, le Wi-Fi, le zéro, la tare et l’étalonnage sont conservés. Une fois la balance reconnectée, passe directement au [réglage de l’alerte](#surveiller-le-remplissage).
 
 ## Installer le composant
 
@@ -26,7 +32,7 @@ https://github.com/brewers-social-club/ha-plaato-keg-local
 <details>
 <summary>Installation manuelle sans Marketplace ni HACS</summary>
 
-[Télécharge le code de la version 0.1.0](https://github.com/brewers-social-club/ha-plaato-keg-local/archive/refs/tags/0.1.0.zip) et décompresse-le. Copie uniquement le dossier `custom_components/plaato_keg_local` et tout son contenu dans le dossier `custom_components` de la configuration de Home Assistant, à côté de `configuration.yaml`. Crée `custom_components` si nécessaire. Le chemin attendu est `/config/custom_components/plaato_keg_local/manifest.json`. Garde tes autres intégrations. Redémarre Home Assistant.
+[Télécharge le code de la version 0.2.0](https://github.com/brewers-social-club/ha-plaato-keg-local/archive/refs/tags/0.2.0.zip) et décompresse-le. Copie uniquement le dossier `custom_components/plaato_keg_local` et tout son contenu dans le dossier `custom_components` de la configuration de Home Assistant, à côté de `configuration.yaml`. Crée `custom_components` si nécessaire. Le chemin attendu est `/config/custom_components/plaato_keg_local/manifest.json`. Garde tes autres intégrations. Redémarre Home Assistant.
 
 </details>
 
@@ -60,9 +66,9 @@ Réserve l’IPv4 de Home Assistant dans le routeur si possible. Le réseau Wi-F
 
 ## Carte et historique
 
-<img src="docs/carte.png" alt="Carte de démonstration montrant un fût rempli à 63 % et une baisse de 33 cl" width="420">
+<img src="docs/carte.png" alt="Carte PLAATO Keg avec débit de remplissage, seuil réglable et commande du son" width="420">
 
-[Télécharge la démo interactive](https://github.com/brewers-social-club/ha-plaato-keg-local/releases/download/0.1.0/PLAATO-Keg-Guide.html) et ouvre le fichier dans ton navigateur pour simuler un ajout de 2 L ou un service de 33 cl, sans balance.
+[Télécharge la démo interactive](https://github.com/brewers-social-club/ha-plaato-keg-local/releases/download/0.2.0/PLAATO-Keg-Guide.html) et ouvre le fichier dans ton navigateur pour simuler le passage de 23,5 à 24,5 L. Active le son sur la carte avant de cliquer sur **Ajouter 1 L** pour écouter l’alerte.
 
 Recharge la page ou ferme complètement l’application Home Assistant puis rouvre-la. La carte est enregistrée automatiquement. Choisis **Modifier le tableau de bord → Ajouter une carte → Manuel** et colle le contenu suivant.
 
@@ -72,7 +78,19 @@ entity: sensor.plaato_keg_1_volume
 title: Fût 01
 ```
 
-Le fichier [carte-avec-historique.yaml](carte-avec-historique.yaml) ajoute les courbes de volume et de poids sur 4 heures. Utilise son contenu à la place du bloc ci-dessus. L’historique dépend de l’enregistrement des capteurs dans Home Assistant. Si tes identifiants sont différents, ajuste-les selon [CARTE.md](CARTE.md). La carte est facultative et tous les réglages sont aussi sur la fiche de l’appareil.
+Le fichier [carte-avec-historique.yaml](carte-avec-historique.yaml) ajoute les courbes de volume, de poids et de débit sur 4 heures. Utilise son contenu à la place du bloc ci-dessus. L’historique dépend de l’enregistrement des capteurs dans Home Assistant. Si tes identifiants sont différents, ajuste-les selon [CARTE.md](CARTE.md). La carte est facultative et tous les réglages sont aussi sur la fiche de l’appareil.
+
+## Surveiller le remplissage
+
+1. Sur la carte, règle **Seuil d’alerte** avec **−** et **+** ou touche la valeur pour la saisir au dixième de litre. Home Assistant la mémorise pour cette balance. Le réglage initial correspond à 96 % de la capacité, soit **24,0 L pour un fût de 25 L**. Saisis **0 L** pour désactiver l’alerte.
+2. Appuie sur **Activer et tester le son** sur l’écran qui doit sonner. Vérifie que le carillon est audible et que **Son actif** apparaît. Garde la carte ouverte au premier plan. Si tu quittes la vue ou recharges la page, vérifie le son à nouveau.
+3. Au franchissement du seuil en montée, la carte se colore et le son retentit une fois. Pour éviter les répétitions dues aux oscillations, l’alerte se réarme après une baisse à **0,25 L sous le seuil**, soit 23,75 L pour le réglage initial. Une première mesure déjà au-dessus du seuil ou l’abaissement du réglage sous le volume actuel ne déclenche pas la sonnerie.
+
+**Enceinte du local, même écran éteint.** Dans **Paramètres → Appareils et services → PLAATO Keg Local → Configurer**, sélectionne une enceinte Home Assistant capable de lire un WAV depuis l’URL interne de Home Assistant. Sur la fiche de la balance, utilise **Tester l’alerte sur l’enceinte**. Le lecteur garde son volume et peut interrompre la musique en cours. Efface le lecteur dans les options pour couper ce son. La commande de son de la carte agit uniquement sur son écran.
+
+Le **débit de remplissage** est estimé à partir de la variation du volume sur les quatre dernières secondes, avec au moins 0,75 s de mesures. Il revient à zéro au service ou après stabilisation. La détection du seuil utilise directement le volume et le sens du mouvement, sans attendre le calcul du débit. La précision dépend de la densité, du rythme des pesées et du Wi-Fi.
+
+À 6 L/min, il reste environ **10 secondes** entre 24 et 25 L à débit constant. Avance le seuil si tu as besoin de plus de marge. Surveille le remplissage et reste prêt à fermer la vanne. L’alerte ne commande aucun arrêt.
 
 ## Régler la pesée
 
@@ -90,7 +108,7 @@ Le fichier [carte-avec-historique.yaml](carte-avec-historique.yaml) ajoute les c
 - En cas de retrait du fût détecté ou avant la tare, le volume est inconnu. Une charge nettement inférieure à la tare indique un retrait. Toute modification physique du montage peut être interprétée comme du liquide ajouté ou enlevé.
 - La tendance passe à `hausse` ou `baisse` dès que l’écart cumulé franchit le seuil réglable de **40 g**. Après **5 s** sans nouvelle progression, elle repasse à `stable`. La variation signée du dernier mouvement reste consultable jusqu’au prochain mouvement, réétalonnage, changement de référence ou débranchement. Les mouvements proches peuvent se regrouper. Le seuil ne limite pas la résolution de la pesée.
 - L’intégration lit toutes les trames utiles et regroupe les publications Home Assistant sur **200 ms**. La fréquence effective dépend du micrologiciel et du Wi-Fi. Après deux minutes sans pesée, la carte signale son ancienneté, ce qui peut arriver à poids constant. Après 75 s sans aucune trame ou dès la fermeture de la connexion, la balance est hors ligne.
-- La bibliothèque publiée par PLAATO traite le poids en pas de 10 g. Cette granularité et les décimales d’affichage ne garantissent pas la justesse de ton appareil. Contrôle les écarts sur plusieurs charges et plusieurs répétitions. N’utilise pas cette première version comme seul dispositif d’arrêt d’un remplissage.
+- La bibliothèque publiée par PLAATO traite le poids en pas de 10 g. Cette granularité et les décimales d’affichage ne garantissent pas la justesse de ton appareil. Contrôle les écarts sur plusieurs charges et plusieurs répétitions. Garde une marge suffisante avant le volume maximal du fût.
 
 ## Dépannage
 
@@ -108,7 +126,7 @@ Le fichier [carte-avec-historique.yaml](carte-avec-historique.yaml) ajoute les c
 
 Le récepteur Python parle directement le protocole Blynk du PLAATO Keg. Il accepte les connexions 29 et 2, les trames fractionnées ou regroupées et les messages de maintien en vie. Il suit V51 après confirmation de l’unité par V71, V75 ou V74. V49 ne détermine pas la direction. Seule l’action explicite **Passer en kg** envoie des réglages à la balance, V71 puis V75. Aucun envoi de micrologiciel ou de tare matérielle.
 
-Essais réalisés avec Home Assistant Core 2025.12.5 et 2026.12.2 dans des environnements temporaires, l’énumération des interfaces réseau simulée et des connexions TCP locales. Les essais incluent la configuration, les commandes, les réglages persistants, plusieurs appareils et les reconnexions. La carte a été vérifiée dans Chromium avec des données simulées, et son chargement HTTP avec le frontend de Core 2026.12.2. Les données publiées du micrologiciel 2.0.10a ont été rejouées sur une socket locale. Le matériel de ton installation reste à valider.
+Essais réalisés avec Home Assistant Core 2025.12.5 et 2026.12.2 dans des environnements temporaires, l’énumération des interfaces réseau simulée et des connexions TCP locales. Les essais incluent la configuration, les commandes, les réglages persistants, plusieurs appareils, les reconnexions, le débit à cadence irrégulière, le déclenchement de l’alerte et les appels vers une enceinte simulée. La carte a été vérifiée dans Chromium avec des données simulées, et son chargement HTTP avec le frontend de Core 2026.12.2. Les données publiées du micrologiciel 2.0.10a ont été rejouées sur une socket locale. Le matériel de ton installation reste à valider.
 
 - [Open Plaato Keg](https://github.com/DarkJaeger/open-plaato-keg) pour l’appairage, les échanges Blynk et les tests. Projet issu de [sklopivo](https://github.com/sklopivo/open-plaato-keg).
 - [Bibliothèques de pesée et documentation de PLAATO](https://github.com/PLAATO-Technologies/plaato-keg).

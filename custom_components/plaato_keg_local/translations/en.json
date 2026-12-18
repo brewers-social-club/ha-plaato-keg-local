@@ -33,5 +33,16 @@
       "already_configured": "This name is in use.",
       "reconfigure_successful": "Settings updated."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Filling alert",
+        "description": "Optional. Choose a speaker that can play a WAV file from your local network, even when the dashboard is closed. Test the alert on the device page. On some players this may interrupt playback. Clear the selection to disable it.",
+        "data": {
+          "lecteur": "Local speaker"
+        }
+      }
+    }
   }
 }

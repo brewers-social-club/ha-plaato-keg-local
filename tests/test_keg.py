@@ -144,6 +144,107 @@ class WeighingTest(unittest.TestCase):
         self.assertIsNone(scale.snapshot()["variation"])
 
 
+class FillingTest(unittest.TestCase):
+    def test_irregular_sampling_density_and_stop(self):
+        scale = live(zero=0.5, tare=4, densite=1.02, gain=1.01)
+        for t in (0, 0.1, 0.3, 0.71, 0.88, 1.5, 2.45, 4.23, 5.8):
+            # 100 mL/s = 6 L/min, with nonzero tare, zero and gain.
+            raw = 0.5 + (4 + (10 + 0.1 * t) * 1.02) / 1.01
+            result = weigh(scale, raw, t)
+            self.assertEqual(result["debit_remplissage"], 6 if t >= 0.75 else 0)
+        scale.motion.settle(11, scale.net)
+        self.assertEqual(scale.snapshot()["debit_remplissage"], 0)
+
+    def test_pause_reversal_and_packet_burst(self):
+        scale = live(zero=0, tare=4, densite=1)
+        weigh(scale, 4)
+        for t in (0.01, 0.01, 0.02, 0.021):
+            self.assertEqual(weigh(scale, 4.1 + t, t)["debit_remplissage"], 0)
+        self.assertEqual(weigh(scale, 5, 10)["debit_remplissage"], 0)
+        self.assertEqual(weigh(scale, 5.2, 11)["debit_remplissage"], 12)
+        self.assertEqual(weigh(scale, 5, 12)["debit_remplissage"], 0)
+        self.assertEqual(weigh(scale, 5.05, 13)["debit_remplissage"], 3)
+        self.assertEqual(weigh(scale, 5.05, 18)["debit_remplissage"], 0)
+
+    def test_single_alert_with_hysteresis(self):
+        scale = live(zero=0, tare=4, densite=1.01)
+        for t, (litres, active) in enumerate(
+            [
+                (23.9, False),
+                (24, True),
+                (24.3, True),
+                (23.99, True),
+                (24.01, True),
+                (23.76, True),
+                (23.75, False),
+                (24.2, True),
+            ]
+        ):
+            result = weigh(scale, 4 + 1.01 * litres, t * 0.1)
+            self.assertEqual(result["alerte_remplissage"], active)
+            self.assertEqual(result["debit_remplissage"], 0)
+
+    def test_no_alarm_on_first_sample_or_noise(self):
+        scale = live(zero=0, tare=4, densite=1)
+        for t, mass in enumerate((28.2, 28.5, 27.9, 28.1, 27.7, 27.99)):
+            self.assertFalse(weigh(scale, mass, t)["alerte_remplissage"])
+        scale.motion.settle(11, scale.net)
+        self.assertFalse(weigh(scale, 28.01, 12)["alerte_remplissage"])
+        self.assertTrue(weigh(scale, 28.05, 13)["alerte_remplissage"])
+
+    def test_limits_and_capacity_across_upgrades(self):
+        scale = live(capacite=25)
+        self.assertEqual(scale.settings["seuil_alerte"], 24)
+        scale.set_parameter("capacite", 20)
+        self.assertEqual(scale.settings["seuil_alerte"], 19.2)
+        for limit in (-0.1, 20.1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                scale.set_parameter("seuil_alerte", limit)
+        scale.set_parameter("seuil_alerte", 18.1)
+        scale.set_parameter("capacite", 25)
+        self.assertEqual(live(**scale.settings).settings["seuil_alerte"], 18.1)
+        scale.set_parameter("capacite", 10)
+        self.assertEqual(scale.settings["seuil_alerte"], 9.6)
+        scale.set_parameter("seuil_alerte", 0)
+        scale.set_parameter("capacite", 25)
+        self.assertEqual(live(**scale.settings).settings["seuil_alerte"], 0)
+
+    def test_threshold_edits_do_not_trigger_or_interrupt_flow(self):
+        scale = live(zero=0, tare=4, densite=1)
+        weigh(scale, 27)
+        weigh(scale, 27.1, 1)
+        scale.set_parameter("seuil_alerte", 23)
+        self.assertEqual(scale.snapshot()["debit_remplissage"], 6)
+        self.assertFalse(weigh(scale, 27.2, 2)["alerte_remplissage"])
+        scale.set_parameter("seuil_alerte", 23.3)
+        self.assertTrue(weigh(scale, 27.3, 3)["alerte_remplissage"])
+        scale.set_parameter("seuil_alerte", 0)
+        self.assertFalse(scale.snapshot()["alerte_remplissage"])
+        self.assertFalse(weigh(scale, 28.5, 4)["alerte_remplissage"])
+
+    def test_reading_discontinuities_and_reset(self):
+        scale = live(zero=0, tare=4, densite=1)
+        for invalid in (0, "nan"):
+            weigh(scale, 27, 0)
+            self.assertTrue(weigh(scale, 28, 1)["alerte_remplissage"])
+            result = weigh(scale, invalid, 2)
+            self.assertIsNone(result["debit_remplissage"])
+            self.assertIsNone(result["alerte_remplissage"])
+            self.assertFalse(weigh(scale, 28.2, 3)["alerte_remplissage"])
+            scale.connect(False)
+            self.assertIsNone(scale.snapshot()["debit_remplissage"])
+            scale.connect(True)
+            scale.receive(74, "kg", 0, STAMP)
+        weigh(scale, 27.9)
+        scale.set_parameter("tare", 3.8)
+        self.assertFalse(weigh(scale, 28, 1)["alerte_remplissage"])
+        weigh(scale, 27, 2)
+        self.assertTrue(weigh(scale, 28, 3)["alerte_remplissage"])
+        scale.reset_corrections()
+        self.assertFalse(scale.filling.active)
+        self.assertIsNone(scale.snapshot()["debit_remplissage"])
+
+
 def msg(kind, seq, body=b""):
     return struct.pack("!BHH", kind, seq, len(body)) + body
 

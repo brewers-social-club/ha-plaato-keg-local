@@ -11,6 +11,7 @@ NUMBERS = (
     ("densite", "Masse volumique", "water-percent", "kg/L"),
     ("tare", "Tare du fût", "scale", "kg"),
     ("seuil", "Seuil de mouvement", "swap-vertical", "g"),
+    ("seuil_alerte", "Seuil d’alerte de remplissage", "bell-ring-outline", "L"),
     ("reference", "Masse de référence", "weight-kilogram", "kg"),
 )
 
@@ -37,11 +38,18 @@ class KegNumber(KegEntity, NumberEntity):
 
     @property
     def observable(self):
-        return self.keg.scale.settings[self.key]
+        # Republish the range too when changing to a different size of keg.
+        return (self.native_value, self.native_max_value)
+
+    @property
+    def native_max_value(self):
+        if self.key == "seuil_alerte":
+            return self.keg.scale.settings["capacite"]
+        return self._attr_native_max_value
 
     @property
     def native_value(self):
-        return self.observable
+        return self.keg.scale.settings[self.key]
 
     async def async_set_native_value(self, value):
         self.keg.update_number(self.key, value)

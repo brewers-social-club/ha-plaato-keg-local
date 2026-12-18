@@ -1,22 +1,26 @@
 """Essai de bout en bout avec un vrai Home Assistant Core et un Keg simulé.
 
 Depuis la racine du projet, dans un environnement de test avec Home Assistant
-Core 2026.12.2 installé, lancer « python tests/test_homeassistant.py ».
+Core 2025.12.5 ou 2026.12.2 installé, lancer « python tests/test_homeassistant.py ».
+Avec le paquet home-assistant-frontend, vérifier aussi le chargement de la carte.
 La configuration est jetable. Aucune connexion au Home Assistant du local.
 """
 
 import asyncio
+import io
 import re
 import shutil
 import socket
 import struct
 import unittest
+import wave
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 if find_spec("homeassistant"):
+    import aiohttp
     from homeassistant import bootstrap, config_entries, loader
     from homeassistant.config_entries import ConfigEntryState
     from homeassistant.core import HomeAssistant
@@ -80,6 +84,7 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
             hass, {"language": "fr", "country": "FR", "time_zone": "Europe/Paris"}
         )
         self.assertTrue(await async_setup_component(hass, "network", cfg))
+        self.assertTrue(await async_setup_component(hass, "http", cfg))
         if find_spec("hass_frontend"):
             self.assertTrue(
                 await async_setup_component(hass, "frontend", {**cfg, "frontend": {}})
@@ -200,7 +205,8 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
         return writer
 
     async def press(self, button):
-        await asyncio.sleep(3.1)
+        if button in ("zero", "fut_vide"):
+            await asyncio.sleep(3.1)
         await self.hass.services.async_call(
             "button",
             "press",
@@ -243,8 +249,10 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
         await self.expect("volume", 9.5)
         await self.expect("niveau", 38)
         await self.expect("tendance", "baisse")
+        await self.expect("debit_remplissage", 0)
         await self.expect("variation", -0.5)
         await self.expect("tendance", "stable", timeout=6.5)
+        await self.expect("debit_remplissage", 0)
         await self.expect("variation", -0.5)
         writer.close()
         await writer.wait_closed()
@@ -257,6 +265,9 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
             blocking=True,
         )
         await self.expect("capacite", 20, "number")
+        await self.expect("seuil_alerte", 19.2, "number")
+        limit = self.hass.states.get(f"number.{PREFIX}seuil_alerte")
+        self.assertEqual(limit.attributes["max"], 20)
         self.assertTrue(await self.hass.config_entries.async_reload(entry.entry_id))
         await self.expect("tare", 4, "number")
         await self.expect("capacite", 20, "number")
@@ -265,11 +276,131 @@ class HomeAssistantTest(unittest.IsolatedAsyncioTestCase):
         await self.expect("niveau", 47.5)
         self.assertTrue(await self.hass.config_entries.async_unload(entry.entry_id))
 
+    async def test_debit_alerte_et_lecteur(self):
+        """Vérifier le débit et une seule lecture du son par franchissement."""
+        hass = self.hass
+        entry = await self.configure()
+        player = "media_player.test"
+        sounds = []
+        hass.config.internal_url = f"http://127.0.0.1:{self.http_port}"
+        hass.states.async_set(player, "idle")
+
+        async def play_media(call):
+            sounds.append(call.data)
+
+        hass.services.async_register("media_player", "play_media", play_media)
+
+        async def threshold(litres):
+            await hass.services.async_call(
+                "number",
+                "set_value",
+                {"entity_id": f"number.{PREFIX}seuil_alerte", "value": litres},
+                blocking=True,
+            )
+            await self.expect("seuil_alerte", litres, "number")
+
+        await self.expect("seuil_alerte", 24, "number")
+        limit = hass.states.get(f"number.{PREFIX}seuil_alerte")
+        self.assertEqual(limit.attributes["unit_of_measurement"], "L")
+        self.assertEqual(limit.attributes["max"], 25)
+        await threshold(20)
+        options = hass.config_entries.options
+        form = await options.async_init(entry.entry_id)
+        self.assertEqual(form["step_id"], "init")
+        fields = FlowManagerIndexView(options)._prepare_result_json(form)["data_schema"]
+        self.assertEqual(fields[0]["name"], "lecteur")
+        saved = await options.async_configure(form["flow_id"], {"lecteur": player})
+        self.assertEqual(saved["type"], "create_entry")
+        self.assertEqual(entry.options.get("lecteur"), player)
+        # Le scénario précédent vérifie le zéro et la tare par les boutons.
+        # Reproduire ici une balance déjà étalonnée avec un fût vide de 4 kg.
+        settings = {**entry.data["settings"], "zero": 0.0, "tare": 4.0}
+        hass.config_entries.async_update_entry(
+            entry,
+            data={**entry.data, "settings": settings},
+        )
+        await hass.async_block_till_done()
+        self.assertTrue(await hass.config_entries.async_reload(entry.entry_id))
+        await self.expect("seuil_alerte", 20, "number")
+        self.assertEqual(entry.options.get("lecteur"), player)
+
+        def kg(litres):
+            return f"{4 + 1.01 * litres:.3f}"
+
+        writer = await self.connect(entry.data["token"], kg(19))
+        await self.expect("volume", 19)
+        await self.expect("alerte_remplissage", "off", "binary_sensor")
+        await self.press("tester_alerte")
+        await hass.async_block_till_done()
+        self.assertEqual(len(sounds), 1)
+        sound = sounds.pop()
+        self.assertIn(sound["entity_id"], (player, [player]))
+        self.assertEqual(sound["media_content_type"], "music")
+        url = f"{hass.config.internal_url}/{DOMAIN}/alerte.wav"
+        self.assertEqual(sound["media_content_id"], url)
+        async with aiohttp.ClientSession() as session, session.get(url) as response:
+            self.assertEqual(response.status, 200)
+            with wave.open(io.BytesIO(await response.read()), "rb") as wav:
+                self.assertGreater(wav.getnframes(), 0)
+
+        async def sample(seq, litres):
+            writer.write(packet(20, seq, "vw", 51, kg(litres)))
+            await writer.drain()
+            await self.expect("volume", litres)
+            await hass.async_block_till_done()
+
+        for seq, litres in enumerate((19.2, 19.4, 19.6, 19.8), 6):
+            await asyncio.sleep(0.25)
+            await sample(seq, litres)
+        await self.expect("tendance", "hausse")
+        rate = hass.states.get(f"sensor.{PREFIX}debit_remplissage")
+        self.assertEqual(rate.attributes["unit_of_measurement"], "L/min")
+        self.assertGreater(float(rate.state), 0)
+        self.assertEqual(sounds, [])
+        await sample(10, 20.1)
+        await self.expect("alerte_remplissage", "on", "binary_sensor")
+        self.assertEqual(sounds, [sound])
+        # Une hausse supplémentaire et une légère oscillation ne doivent pas
+        # redéclencher le son. Au moins 0,25 L sous le seuil réarment l'alerte.
+        await sample(11, 20.2)
+        await self.expect("tendance", "stable", timeout=6.5)
+        await self.expect("debit_remplissage", 0)
+        await sample(12, 19.9)
+        await self.expect("debit_remplissage", 0)
+        await self.expect("alerte_remplissage", "on", "binary_sensor")
+        await sample(13, 20.1)
+        self.assertEqual(sounds, [sound])
+        await sample(14, 19.6)
+        await self.expect("alerte_remplissage", "off", "binary_sensor")
+        await sample(15, 20.2)
+        await self.expect("alerte_remplissage", "on", "binary_sensor")
+        self.assertEqual(sounds, [sound, sound])
+        await threshold(21)
+        await self.expect("alerte_remplissage", "off", "binary_sensor")
+        writer.close()
+        await writer.wait_closed()
+        await self.expect("connexion", "off", "binary_sensor")
+        # La charge dépasse le nouveau seuil lors de la reconnexion.
+        writer = await self.connect(entry.data["token"], kg(21.3))
+        await self.expect("volume", 21.3)
+        await hass.async_block_till_done()
+        self.assertEqual(sounds, [sound, sound])
+        await threshold(0)
+        await self.expect("alerte_remplissage", "off", "binary_sensor")
+        await sample(6, 19)
+        await sample(7, 22)
+        await self.expect("alerte_remplissage", "off", "binary_sensor")
+        self.assertEqual(sounds, [sound, sound])
+        form = await options.async_init(entry.entry_id)
+        await options.async_configure(form["flow_id"], {})
+        self.assertNotIn("lecteur", entry.options)
+        await self.expect("connexion", "on", "binary_sensor")
+        self.assertTrue(await hass.config_entries.async_unload(entry.entry_id))
+
     async def test_carte_multi_et_port(self):
         """Deux balances, reconfiguration du port et service HTTP facultatif."""
         entry = await self.configure()
         if find_spec("hass_frontend"):
-            import aiohttp
             from homeassistant.components import frontend
 
             urls = list(self.hass.data[frontend.DATA_EXTRA_MODULE_URL].urls)
